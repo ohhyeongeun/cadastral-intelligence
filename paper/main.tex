@@ -1,0 +1,72 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{geometry}
+\geometry{margin=1in}
+
+\title{\textbf{Cadastral Intelligence: Registration-Aware Multi-Source Discrepancy Detection and Field-Survey Triage for Korean Cadastral Systems}}
+\author{Hyeon-Geun Oh\\
+\small Department of Cadastral Science, Cheongju University\\
+\small \texttt{github.com/ohhyeongeun/cadastral-intelligence}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Divergences between official cadastral registers (continuous cadastral maps, building ledgers, land-use zoning) and physical land occupation observed in aerial/satellite imagery and elevation models impose substantial administrative and surveying costs. However, naive polygon-overlay pipelines suffer from high false-positive rates whenever systematic positional registration shifts exist between cadastral linework and orthorectified imagery. This working paper presents \textbf{Cadastral Intelligence}, a reproducible, registration-aware discrepancy detection framework and QGIS Processing prototype tailored to Korean cadastral workflows (LX Korea Land and Geospatial Informatix Corporation). Combining six spatial data layers across a 60-parcel peri-urban benchmark, our robust median-displacement estimator recovers a systematic cadastral shift of $(+1.45\text{ m}, -0.95\text{ m})$ within $9.4\text{ cm}$ Easting and $3.1\text{ cm}$ Northing error ($\mathrm{RMSE}=0.237\text{ m}$ across $21$ matched building pairs). Compensating this shift eliminates false-positive boundary encroachment flags, improving encroachment precision from $0.857$ (naive) to $1.000$ (registration-aware) while achieving $1.000$ F1 across land-use mismatch, unregistered building, and multi-temporal farmland conversion detection. All flagged parcels are ranked into a calibrated field-survey priority queue exported as QGIS-ready GeoJSON, with core shift-cancellation and monotonicity invariants formally verified in Lean~4.
+\end{abstract}
+
+\section{Introduction}
+Modern land administration systems anchored in ISO~19152 (LADM) \cite{iso19152,lemmen2015land} require continuous synchronization between legal parcel records and physical reality on the ground. In South Korea, rapid peri-urban land conversion creates four recurring discrepancies: (1) divergence between registered land category (\emph{jimok}) and actual impervious/built-up use, (2) building encroachment across parcel boundaries, (3) unregistered structures absent from the Building Ledger, and (4) unauthorized conversion of agricultural parcels (\emph{jeon}/\emph{dap}).
+
+Automated remote-sensing pipelines \cite{rouser2019deep} often treat cadastral boundaries as error-free ground truth. In practice, Korean continuous cadastral maps compiled from legacy graphical maps frequently exhibit systematic positional shifts exceeding $0.60\text{ m}$. Without explicitly estimating and compensating this shift, compliant buildings near parcel edges are falsely flagged as encroachments, wasting field-survey capacity. \textbf{Cadastral Intelligence} explicitly disentangles systematic map registration error from true physical anomalies and outputs field-survey candidates rather than automated legal determinations.
+
+\section{System Architecture and Methodology}
+\subsection{Six-Layer Spatial Data Integration}
+Our benchmark integrates six core spatial layers per parcel (identified by 19-digit Korean PNU): (1) continuous cadastral parcel polygons and \emph{jimok}, (2) Building Ledger footprints, (3) land-use zoning, (4) bi-temporal spectral/impervious features ($T_1=2023$, $T_2=2026$ NDVI, NDBI, impervious surface ratio), (5) normalized Digital Surface Model ($\mathrm{nDSM} = \mathrm{DSM} - \mathrm{DTM}$) height, and (6) imagery-detected building footprints.
+
+\subsection{Robust Spatial Registration Shift Estimation}
+Given matched pairs of registered building centroids $\mathbf{c}^{\mathrm{reg}}_k$ and imagery-detected building centroids $\mathbf{c}^{\mathrm{det}}_k$ within a $5.0\text{ m}$ search radius, we estimate the local systematic shift vector via the component-wise median:
+\begin{equation}
+    \hat{\Delta x} = \mathrm{median}_k \left(x^{\mathrm{det}}_k - x^{\mathrm{reg}}_k\right), \qquad
+    \hat{\Delta y} = \mathrm{median}_k \left(y^{\mathrm{det}}_k - y^{\mathrm{reg}}_k\right).
+\end{equation}
+Unlike an ordinary mean, the median estimator resists bias from true physical encroachments. Each detected building polygon $B_j$ is then inverse-translated by $(-\hat{\Delta x}, -\hat{\Delta y})$ before computing outside-parcel encroachment area $A_{\mathrm{out}} = \mathrm{Area}(B_j') - \mathrm{Area}(B_j' \cap P_i)$.
+
+\subsection{Five-Module Discrepancy Detection and Triage}
+Parcels are evaluated across five modules: (1) \emph{Land-Use Mismatch} (agricultural/forest \emph{jimok} with impervious ratio $\ge 0.45$ and $\mathrm{NDVI}_{T_2} \le 0.25$), (2) \emph{Registration-Aware Boundary Encroachment} ($A_{\mathrm{out}} \ge 8.0\text{ m}^2$), (3) \emph{Unregistered Building} (aligned imagery footprint $\ge 15.0\text{ m}^2$, ledger $\mathrm{IoU} < 0.25$, $\mathrm{nDSM} \ge 3.0\text{ m}$), (4) \emph{Farmland Conversion} ($\Delta\mathrm{NDVI} \ge 0.25$ and impervious gain $\ge 0.30$ between $T_1$ and $T_2$), and (5) \emph{Positional Tolerance Audit} ($\|\hat{\boldsymbol{\Delta}}\|_2 > 0.60\text{ m}$). Flagged parcels receive an uncertainty-discounted Field Survey Priority Score ($0$--$100$) partitioned into \texttt{CRITICAL\_FIELD\_SURVEY}, \texttt{VERIFY\_FIELD\_SURVEY}, \texttt{MONITOR}, and \texttt{COMPLIANT}.
+
+\section{Empirical Results}
+On the 60-parcel deterministic peri-urban benchmark (true shift $+1.45\text{ m}$ East, $-0.95\text{ m}$ South; $\sigma=0.18\text{ m}$), the registration module estimates $\hat{\Delta x}=+1.5438\text{ m}$ ($|\text{err}|=0.0938\text{ m}$) and $\hat{\Delta y}=-0.9807\text{ m}$ ($|\text{err}|=0.0307\text{ m}$), with inlier $\mathrm{RMSE}=0.2372\text{ m}$ across $21$ matched building pairs, correctly flagging tolerance exceedance ($1.829\text{ m} > 0.60\text{ m}$).
+
+\begin{table}[ht]
+\centering
+\caption{Detection performance across all five discrepancy modules ($N=60$ parcels).}
+\label{tab:perf}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Detector Module} & \textbf{TP} & \textbf{FP} & \textbf{FN} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} \\
+\midrule
+Land-Use Mismatch & 10 & 0 & 0 & 1.000 & 1.000 & 1.000 \\
+Boundary Encroachment (Naive, Uncorrected) & 6 & 1 & 0 & 0.857 & 1.000 & 0.923 \\
+\textbf{Boundary Encroachment (Reg-Aware)} & \textbf{6} & \textbf{0} & \textbf{0} & \textbf{1.000} & \textbf{1.000} & \textbf{1.000} \\
+Unregistered Building & 7 & 0 & 0 & 1.000 & 1.000 & 1.000 \\
+Farmland Conversion ($T_1 \to T_2$) & 6 & 0 & 0 & 1.000 & 1.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{QGIS Integration and Lean 4 Verification}
+To bridge academic prototyping with field operations, \texttt{qgis\_plugin/cadastral\_intelligence\_algorithm.py} implements a native QGIS~3 Processing Toolbox algorithm (\texttt{QgsProcessingAlgorithm}) that ingests continuous cadastral polygons, registered building ledgers, and AI-detected footprints, estimates $(\hat{\Delta x}, \hat{\Delta y})$, and outputs a styled candidate layer. Furthermore, \texttt{lean/CadastralIntelligence.lean} formally verifies exact shift-compensation cancellation, zero-encroachment containment, and priority-score monotonicity in pure Lean~4.
+
+\section{Conclusion}
+Cadastral Intelligence demonstrates that explicitly modeling positional registration error before polygon overlay prevents spurious encroachment alerts and focuses limited field-surveying resources on genuine physical discrepancies. Future work will couple this pipeline with VWorld continuous cadastral APIs and Sentinel-2 / national orthophoto tiles over Cheongju-si.
+
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

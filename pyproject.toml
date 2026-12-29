@@ -1,0 +1,16 @@
+[project]
+name = "cadastral-intelligence"
+version = "0.1.0"
+description = "Registration-aware AI cadastral discrepancy detection, QGIS Processing plugin, Lean 4 formalization, and working paper."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "pandas>=2.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
